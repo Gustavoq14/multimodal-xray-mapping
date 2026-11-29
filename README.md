@@ -4,9 +4,10 @@
 
 Reference implementation of the mapping workflow described in
 
-> **Multimodal X-ray mapping from the transmitted beam to guide localized SAXS/WAXS on a
-> laboratory instrument.**
-> G. Quintero-Marquina, F. Britto, E. Pacheco, B. Araoz, D. G. Lamas, C. Huck-Iriart.
+> **Transmission and scattering contrast from direct-beam images for targeted SAXS/WAXS
+> measurements.**
+> G. Quintero-Marquina, F. M. Britto, G. J. A. A. Soler-Illia, E. Pacheco, B. Araoz,
+> M. Kreuzer, D. G. Lamas, C. Huck-Iriart.
 
 The method turns a commercial laboratory SAXS/WAXS instrument (Xenocs Xeuss 2.0) into a
 two-dimensional mapping system without any instrumental modification. It uses the intrinsic
@@ -48,6 +49,7 @@ raster scans  ->  construction kernels  ->  transmission, beam-broadening and
               ->  transmission T, absorption mu*t, beam broadening B,
                   tail scattering eta
               ->  ROI selection on B  ->  localized SAXS / WAXS profiles
+              ->  normalization by the transmission of each ROI
 ```
 
 | map | symbol | definition |
@@ -62,6 +64,12 @@ beam, with the tails restricted to the pixels outside the 0.05–0.95 quantile b
 direct beam is below 5 % of its maximum (`TAIL_I0_THRESHOLD`); for this sample any threshold
 up to 10 % gives no negative values, and the notebook shows that check.
 
+The localized SAXS/WAXS profiles are normalized by the transmission of each ROI. Because
+they were recorded with the beamstop in place, the transmission is taken from the
+transmission map (same UHR collimation, same direct-beam reference *I*₀), averaged over
+the beam footprint centred on each ROI. Section 10.3 of the notebook shows the profiles
+before and after this normalization.
+
 ## The data
 
 The raw experiment is about **4.2 GB**: 5593 detector frames of 407 × 487 float32 pixels
@@ -70,7 +78,7 @@ host here, so this repository ships a **reduced dataset of ~22 MB** in `data/`.
 
 The reduction is not arbitrary. Of each 407 × 487 detector frame the pipeline only ever
 reads a window centred on the beam: a 7 × 7 construction kernel for the transmission map,
-the central 20 × 20 region of the 60 × 60 analysis window for the beam-broadening map, and a
+the 60 × 60 analysis window for the beam-broadening map, and a
 150 × 150 window for the tail-scattering map. `data/` therefore stores the 150 × 150 window —
 a superset of the three — together with the motor coordinates and exposure times.
 Cropping a kernel from the stored
@@ -120,10 +128,22 @@ localized SAXS/WAXS measurements. They were produced with the animation and figu
 of the full analysis notebook (not included here, since they are not needed to reproduce
 the maps).
 
-> **Note.** This section follows the **PLA + SBA-15 4 wt %** sample, the other system
+> **Note.** This section follows the **PCL + SBA-15 4 wt %** sample, the other system
 > studied in the article, whose larger scan (2025 points per raster) makes the mechanism
 > easier to follow. The notebook in this repository processes the PHBV + BG 4 % sample,
 > so the maps it produces look different — the procedure is identical.
+
+### 0. The direct beam and the three analysis windows
+
+All the maps are built from the same transmitted-beam images, but each one reads a
+different region around the beam. The animation starts from the direct beam on the full
+detector (mean of 100 frames of 1 s, logarithmic scale; the grey band is the gap between
+detector modules) and zooms in on the three windows, from the largest to the smallest:
+the 150 × 150 px window on which the tail scattering *η* is evaluated, the 60 × 60 px
+window on which σ and *I*<sub>c</sub> are measured for the beam-broadening map *B*, and
+the 7 × 7 px construction kernel of the transmission map *T*.
+
+![Direct beam and analysis windows](assets/Direct_beam_regions.gif)
 
 ### 1. Transmission map, kernel by kernel
 
@@ -138,7 +158,7 @@ map follows as *μt* = −ln *T*.
 
 ### 2. Beam-broadening map, point by point
 
-Here each scan point yields a single scalar instead of a kernel: the radial second moment σ
+Here each scan point yields a single scalar instead of a kernel: the root-mean-square radius σ
 of the transmitted beam divided by the intensity at its centroid *I*<sub>c</sub>, both
 measured on the analysis window (right panel, with σ drawn as the dashed circle), and
 normalized by the same quantity for the direct beam. *B* combines the angular broadening of
@@ -173,10 +193,13 @@ broadened by about the beam footprint on the sample (0.24 × 0.28 mm).
 ### 4. Sub-pixel recombination by drizzle
 
 The two interlaced scans, offset by half a motor step, are deposited on a grid of half the
-step. Each input pixel is shrunk to `pixfrac` = 0.6 of its size before being dropped, which
-is what turns the half-step offset into distinct output positions instead of an average.
-The right panel shows the accumulated weight converging to a uniform *w* = 0.72. The same
-recombination is applied to the transmission, beam-broadening and tail-scattering maps.
+step. Each input pixel is shrunk to `pixfrac` = 0.6 of its size before being dropped. Since
+the offset is exactly half a step, every drop is centred on a corner of the output grid,
+and each output pixel receives equal weights from one position of each scan: for any
+`pixfrac` ≤ 1 the reconstruction is the same, as verified numerically in the supporting
+information of the article. The right panel shows the accumulated weight converging to a
+uniform *w* = 0.72. The same recombination is applied to the transmission,
+beam-broadening and tail-scattering maps.
 
 ![Drizzle recombination](assets/Drizzle_map.gif)
 
@@ -190,7 +213,7 @@ scattering (d) is dominated by that heterogeneity, which reaches 3.4 times the m
 while the raster pattern persists only as a weak modulation; the heterogeneity appears
 larger than in *B* because *η* integrates the scattering of the whole beam footprint.
 
-![Multimodal maps, PLA + SBA-15](assets/Fig_paper_T_muT_B_eta_PLA_SBA15.png)
+![Multimodal maps, PCL + SBA-15](assets/Fig_paper_T_muT_B_eta_PLA_SBA15.png)
 
 ### 6. Localized SAXS at the regions of interest
 
@@ -202,13 +225,14 @@ measured at 1.2 m for 2400 s per ROI.
 
 ROI2–ROI4 show practically identical profiles, with the (100) correlation peak of the
 hexagonal *p6mm* mesostructure of SBA-15 at *q*<sub>100</sub> ≈ 0.654 nm⁻¹
-(*d*<sub>100</sub> ≈ 9.6 nm). In ROI1 the integrated area of the (100) peak is 2.4(6) times
-that of the matrix, with no change in its position or width, and the intensity rises
-steeply at low *q* (5.2 times the matrix at *q* = 0.11 nm⁻¹). The heterogeneity located on
+(*d*<sub>100</sub> ≈ 9.6 nm). After normalization by the transmission of each ROI, the
+integrated area of the (100) peak in ROI1 is 2.5(7) times that of the matrix, with no
+change in its position or width, and the intensity rises steeply at low *q* (5.5 times the
+matrix at *q* = 0.11 nm⁻¹). The heterogeneity located on
 the *B* map is therefore a compact agglomerate of SBA-15 particles, with its mesostructure
 unaltered.
 
-![ROIs and SAXS profiles, PLA + SBA-15](assets/Fig_ROIs_SAXS_PLA_SBA15_4pct.png)
+![ROIs and SAXS profiles, PCL + SBA-15](assets/Fig_ROIs_SAXS_PLA_SBA15_4pct.png)
 
 The sequence closes the mapping–localization–characterization loop on a single laboratory
 instrument: *B* indicates where to measure, *η* confirms that the contrast is due to
