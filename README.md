@@ -11,13 +11,15 @@ Reference implementation of the mapping workflow described in
 
 The method turns a commercial laboratory SAXS/WAXS instrument (Xenocs Xeuss 2.0) into a
 two-dimensional mapping system without any instrumental modification. It uses the intrinsic
-divergence of the beam as a geometric magnifier, and recombines two interlaced raster scans
-with the *drizzle* algorithm to reach a sampling step of 19.5 µm. From a single acquisition
-the same transmitted-beam images yield four complementary maps — transmission, absorption,
-beam broadening and tail scattering. The beam-broadening map is used to locate
+divergence of the beam to define a geometric-projection sampling scale, and combines two
+interleaved raster scans with the *drizzle* algorithm into an output grid of 19.5 µm — a
+sampling interval, not a measured spatial resolution, which remains set by the beam
+footprint on the sample. From a single acquisition the same transmitted-beam images yield
+four complementary maps — transmission, optical thickness, beam broadening and tail
+scattering. The beam-broadening map is used to locate
 heterogeneities and to place the regions of interest (ROIs) at which localized SAXS/WAXS is
-subsequently measured; the tail-scattering map confirms, before any localized measurement,
-that those regions scatter more than their surroundings.
+subsequently measured; the tail-scattering map assesses, before any localized measurement,
+the scattering contribution to their contrast.
 
 The notebook covers the **PHBV + Bioglass 4 wt %** system.
 
@@ -45,8 +47,8 @@ is required. It runs end to end in less than a minute.
 ```
 raster scans  ->  construction kernels  ->  transmission, beam-broadening and
                                             tail-scattering maps
-              ->  drizzle (sub-pixel recombination)
-              ->  transmission T, absorption mu*t, beam broadening B,
+              ->  drizzle (interleaved-scan reconstruction)
+              ->  transmission T, optical thickness mu*t, beam broadening B,
                   tail scattering eta
               ->  ROI selection on B  ->  localized SAXS / WAXS profiles
               ->  normalization by the transmission of each ROI
@@ -55,7 +57,7 @@ raster scans  ->  construction kernels  ->  transmission, beam-broadening and
 | map | symbol | definition |
 |---|---|---|
 | transmission | *T* | *I* / *I*₀ |
-| absorption | *μt* | −ln *T* |
+| optical thickness | *μt* | −ln *T* |
 | beam broadening | *B* | (σ/*I*_c) / (σ₀/*I*_c,₀) |
 | tail scattering | *η* | Σ<sub>tails</sub> (*I* − *T*<sub>n</sub>*I*₀) / Σ<sub>core</sub> *T*<sub>n</sub>*I*₀ |
 
@@ -88,7 +90,7 @@ against the full dataset).
 
 | file | contents |
 |---|---|
-| `scan_windows.npz` | `windows` (2048, 150, 150) detector windows, one per scan point; `positions` (2048, 2) motor coordinates (x, z) in mm; `exposure` (2048,) in s; `blocks` the two interlaced scans |
+| `scan_windows.npz` | `windows` (2048, 150, 150) detector windows, one per scan point; `positions` (2048, 2) motor coordinates (x, z) in mm; `exposure` (2048,) in s; `blocks` the two interleaved scans |
 | `direct_beam.npz` | `windows` (100, 80, 80) direct-beam windows; `tail_windows` (100, 150, 150) the same frames cropped on the detector pixels of the scan windows; `exposure`; `centroid_full_frame` (100, 2) per-frame centroids computed on the full frames |
 | `saxs_rois.npz` | `frames` (3, 407, 487) 2D SAXS patterns measured at ROI1–ROI3 |
 | `waxs_rois.csv` | azimuthally integrated WAXS profiles at ROI1–ROI3 (2θ in degrees) |
@@ -151,7 +153,7 @@ Each scan point contributes a 7 × 7 construction kernel, deposited on the commo
 the motor position where it was acquired. Neighbouring kernels overlap, so each map pixel
 accumulates several contributions and is divided by its coverage *N*(**p**) (right panel).
 The map is finally cropped to the region where *N* = 49, the only one with complete
-coverage. Normalizing by the direct-beam intensity gives *T* = *I*/*I*₀, and the absorption
+coverage. Normalizing by the direct-beam intensity gives *T* = *I*/*I*₀, and the optical-thickness
 map follows as *μt* = −ln *T*.
 
 ![Transmission map construction](assets/Transmission_map.gif)
@@ -190,9 +192,9 @@ broadened by about the beam footprint on the sample (0.24 × 0.28 mm).
 
 ![Tail-scattering map construction](assets/Tail_scattering_map.gif)
 
-### 4. Sub-pixel recombination by drizzle
+### 4. Interleaved-scan reconstruction by drizzle
 
-The two interlaced scans, offset by half a motor step, are deposited on a grid of half the
+The two interleaved scans, offset by half a motor step, are deposited on a grid of half the
 step. Each input pixel is shrunk to `pixfrac` = 0.6 of its size before being dropped. Since
 the offset is exactly half a step, every drop is centred on a corner of the output grid,
 and each output pixel receives equal weights from one position of each scan: for any
@@ -205,8 +207,8 @@ beam-broadening and tail-scattering maps.
 
 ### 5. The four multimodal maps
 
-After drizzle, every map covers 1.52 × 1.52 mm with a sampling step of 19.5 µm.
-Transmission (a) and absorption (b) describe the projected optical thickness and reveal
+After drizzle, every map covers 1.52 × 1.52 mm on an output grid of 19.5 µm.
+Transmission (a) and optical thickness (b) describe the projected optical thickness and reveal
 the diagonal raster pattern of the 3D-printed part. Beam broadening (c) shows the same
 pattern plus a localized heterogeneity of ~0.2 mm with sharply defined contours. Tail
 scattering (d) is dominated by that heterogeneity, which reaches 3.4 times the matrix level,
@@ -229,14 +231,14 @@ hexagonal *p6mm* mesostructure of SBA-15 at *q*<sub>100</sub> ≈ 0.654 nm⁻¹
 integrated area of the (100) peak in ROI1 is 2.5(7) times that of the matrix, with no
 change in its position or width, and the intensity rises steeply at low *q* (5.5 times the
 matrix at *q* = 0.11 nm⁻¹). The heterogeneity located on
-the *B* map is therefore a compact agglomerate of SBA-15 particles, with its mesostructure
-unaltered.
+the *B* map is therefore consistent with an agglomerate of SBA-15 particles, with its
+mesostructure largely unaltered.
 
 ![ROIs and SAXS profiles, PCL + SBA-15](assets/Fig_ROIs_SAXS_PLA_SBA15_4pct.png)
 
 The sequence closes the mapping–localization–characterization loop on a single laboratory
-instrument: *B* indicates where to measure, *η* confirms that the contrast is due to
-scattering, and the localized SAXS/WAXS measurements determine its structural nature.
+instrument: *B* indicates where to measure, *η* assesses the scattering contribution to
+its contrast, and the localized SAXS/WAXS measurements determine its structural nature.
 
 ## License
 
